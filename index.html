@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Семейный Хаб</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: var(--tg-theme-bg-color, #ffffff);
+            --text: var(--tg-theme-text-color, #222222);
+            --hint: var(--tg-theme-hint-color, #888888);
+            --btn: var(--tg-theme-button-color, #2481cc);
+            --btn-text: var(--tg-theme-button-text-color, #ffffff);
+            --sec-bg: var(--tg-theme-secondary-bg-color, #f4f4f5);
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 16px;
+            padding-bottom: 80px;
+        }
+        h2 { margin-top: 0; font-size: 20px; }
+        .card {
+            background: var(--sec-bg);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            background: var(--bg);
+            color: var(--text);
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: var(--btn);
+            color: var(--btn-text);
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button.secondary {
+            background: transparent;
+            border: 1px solid var(--btn);
+            color: var(--btn);
+            margin-top: 6px;
+        }
+        .tabs {
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            display: flex;
+            background: var(--sec-bg);
+            border-top: 1px solid rgba(0,0,0,0.1);
+        }
+        .tab {
+            flex: 1;
+            padding: 14px 5px;
+            text-align: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--hint);
+            cursor: pointer;
+        }
+        .tab.active { color: var(--btn); }
+        .hidden { display: none; }
+        .poll-option {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px;
+            background: var(--bg);
+            border-radius: 6px;
+            margin-top: 6px;
+            cursor: pointer;
+        }
+        .row { display: flex; gap: 8px; }
+        .badge {
+            background: var(--btn);
+            color: var(--btn-text);
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="greeting" style="font-size: 13px; color: var(--hint); margin-bottom: 12px;"></div>
+
+    <!-- ВКЛАДКА 1: ПИЦЦА / СПЛИТ ЧЕКА -->
+    <div id="tab-pizza">
+        <h2>🍕 Делим чек</h2>
+        <div class="card">
+            <input type="text" id="billTitle" placeholder="За что платим? (напр. Пицца Пепперони)">
+            <input type="number" id="billTotal" placeholder="Общая сумма чека (₽)">
+            <div id="participantsList"></div>
+            <div class="row">
+                <input type="text" id="newPersonName" placeholder="Имя (напр. Папа)">
+                <input type="number" id="newPersonShare" placeholder="Доля / Сумма">
+            </div>
+            <button class="secondary" onclick="addPerson()">+ Добавить участника</button>
+            <button style="margin-top: 10px;" onclick="calculateSplit()">Рассчитать и отправить в чат</button>
+        </div>
+        <div id="splitResult"></div>
+    </div>
+
+    <!-- ВКЛАДКА 2: ОПРОСЫ -->
+    <div id="tab-polls" class="hidden">
+        <h2>📊 Семейные опросы</h2>
+        <div class="card">
+            <input type="text" id="pollQuestion" placeholder="Вопрос (напр. Что смотрим вечером?)">
+            <input type="text" id="pollOptions" placeholder="Варианты через запятую (Дюна, Шрек)">
+            <button onclick="createPoll()">Создать опрос</button>
+        </div>
+        <div id="pollsList"></div>
+    </div>
+
+    <!-- ВКЛАДКА 3: ПРЕДЛОЖЕНИЯ -->
+    <div id="tab-ideas" class="hidden">
+        <h2>💡 Банк идей</h2>
+        <div class="card">
+            <input type="text" id="ideaText" placeholder="Идея (напр. Поехать на дачу в субботу)">
+            <button onclick="addIdea()">Предложить</button>
+        </div>
+        <div id="ideasList"></div>
+    </div>
+
+    <!-- НАВИГАЦИЯ -->
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('pizza', this)">🍕 Скинуться</div>
+        <div class="tab" onclick="switchTab('polls', this)">📊 Опросы</div>
+        <div class="tab" onclick="switchTab('ideas', this)">💡 Идеи</div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Раскрываем на весь экран
+
+        const user = tg.initDataUnsafe?.user;
+        document.getElementById('greeting').innerText = user 
+            ? `Привет, ${user.first_name}!` 
+            : 'Семейное приложение';
+
+        // Навигация
+        function switchTab(tabName, el) {
+            ['pizza', 'polls', 'ideas'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
+            document.getElementById('tab-' + tabName).classList.remove('hidden');
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        // --- ЛОГИКА ДЕЛЕНИЯ ЧЕКА ---
+        let people = [
+            { name: user ? user.first_name : 'Я', weight: 1 }
+        ];
+
+        function renderPeople() {
+            const list = document.getElementById('participantsList');
+            list.innerHTML = people.map((p, idx) => `
+                <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:14px;">
+                    <span>${p.name} (коэф: ${p.weight || 1})</span>
+                    <span style="color:red; cursor:pointer;" onclick="removePerson(${idx})">✕</span>
+                </div>
+            `).join('');
+        }
+
+        function addPerson() {
+            const name = document.getElementById('newPersonName').value.trim();
+            const weight = parseFloat(document.getElementById('newPersonShare').value) || 1;
+            if (!name) return;
+            people.push({ name, weight });
+            document.getElementById('newPersonName').value = '';
+            document.getElementById('newPersonShare').value = '';
+            renderPeople();
+        }
+
+        function removePerson(idx) {
+            people.splice(idx, 1);
+            renderPeople();
+        }
+
+        function calculateSplit() {
+            const title = document.getElementById('billTitle').value || 'Общий заказ';
+            const total = parseFloat(document.getElementById('billTotal').value);
+            if (!total || people.length === 0) return alert('Введите сумму и участников');
+
+            const totalWeight = people.reduce((sum, p) => sum + p.weight, 0);
+            let resultHTML = `<div class="card"><b>🧾 ${title} (${total} ₽):</b><br><br>`;
+            let shareText = `🧾 *${title}* — Итого: ${total} ₽\n\n`;
+
+            people.forEach(p => {
+                const amount = Math.round((total / totalWeight) * p.weight);
+                resultHTML += `• ${p.name}: <b>${amount} ₽</b><br>`;
+                shareText += `• ${p.name}: ${amount} ₽\n`;
+            });
+            resultHTML += `</div>`;
+            document.getElementById('splitResult').innerHTML = resultHTML;
+
+            // Отправка результата в чат Telegram (если открыто через клавиатуру)
+            if (tg.initDataUnsafe?.query_id) {
+                tg.sendData(shareText);
+            }
+        }
+        renderPeople();
+
+        // --- ЛОГИКА ОПРОСОВ ---
+        let polls = JSON.parse(localStorage.getItem('fam_polls') || '[]');
+        function createPoll() {
+            const q = document.getElementById('pollQuestion').value.trim();
+            const opts = document.getElementById('pollOptions').value.split(',').map(s => s.trim()).filter(Boolean);
+            if (!q || opts.length < 2) return alert('Введите вопрос и минимум 2 варианта');
+            polls.unshift({ q, options: opts.map(o => ({ text: o, votes: 0 })) });
+            localStorage.setItem('fam_polls', JSON.stringify(polls));
+            document.getElementById('pollQuestion').value = '';
+            document.getElementById('pollOptions').value = '';
+            renderPolls();
+        }
+        function vote(pIdx, oIdx) {
+            polls[pIdx].options[oIdx].votes++;
+            localStorage.setItem('fam_polls', JSON.stringify(polls));
+            renderPolls();
+        }
+        function renderPolls() {
+            document.getElementById('pollsList').innerHTML = polls.map((p, pIdx) => `
+                <div class="card">
+                    <b>${p.q}</b>
+                    ${p.options.map((o, oIdx) => `
+                        <div class="poll-option" onclick="vote(${pIdx}, ${oIdx})">
+                            <span>${o.text}</span>
+                            <span class="badge">${o.votes}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `).join('');
+        }
+        renderPolls();
+
+        // --- ЛОГИКА ПРЕДЛОЖЕНИЙ ---
+        let ideas = JSON.parse(localStorage.getItem('fam_ideas') || '[]');
+        function addIdea() {
+            const text = document.getElementById('ideaText').value.trim();
+            if (!text) return;
+            const author = user ? user.first_name : 'Участник';
+            ideas.unshift({ text, author, likes: 0 });
+            localStorage.setItem('fam_ideas', JSON.stringify(ideas));
+            document.getElementById('ideaText').value = '';
+            renderIdeas();
+        }
+        function likeIdea(idx) {
+            ideas[idx].likes++;
+            localStorage.setItem('fam_ideas', JSON.stringify(ideas));
+            renderIdeas();
+        }
+        function renderIdeas() {
+            document.getElementById('ideasList').innerHTML = ideas.map((item, idx) => `
+                <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+                    <div>
+                        <div style="font-size:12px; color:var(--hint);">${item.author}</div>
+                        <div>${item.text}</div>
+                    </div>
+                    <button style="width:auto; padding:6px 12px;" onclick="likeIdea(${idx})">❤️ ${item.likes}</button>
+                </div>
+            `).join('');
+        }
+        renderIdeas();
+    </script>
+</body>
+</html>
